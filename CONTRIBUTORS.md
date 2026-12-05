@@ -13,4 +13,5 @@
 
 ## 合作仓库
 
-- 上游：<https://github.com/zhaosenlin-bit/python-adventure.git>
+- 主仓库（合并目标）：<https://github.com/zhaosenlin12-creator/python-adventure.git>
+- 合作分支仓库（fork，`feat/tomb-vote-sunmingze` 所在）：<https://github.com/zhaosenlin-bit/python-adventure.git>
