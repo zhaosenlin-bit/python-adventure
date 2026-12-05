@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+/* Tailwind 的自动内容检测会钻进二进制与构建产物里：pyodide 运行时那个
+   2.4MB 的 python_stdlib.zip、public 下压缩过的打字 SPA 脚本、.next 缓存，
+   都会从里面捞出 `[d:3!]` 这种非法 class，生成坏掉的 CSS 让 PostCSS
+   直接解析失败（页面整片 500）。这里明确只让 Tailwind 扫源码目录。 */
+@source not "../public";
+@source not "../scripts";
+@source not "../backend";
+@source not "../release";
+@source not "../deploy";
+@source not "../art";
+@source not "../.next";
+
 @theme {
   --font-pixel: var(--font-pixel);
 
