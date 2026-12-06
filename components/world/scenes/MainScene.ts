@@ -732,6 +732,15 @@ export class MainScene extends Phaser.Scene {
                 requiredSkills: ['door_unlocked'] // 完成密码门后解锁
             },
             {
+                id: 'tomb',
+                x: 1150,
+                y: groundY - 150,
+                title: '古墓剧本杀',
+                color: 0x8b5cf6,
+                emoji: '💀',
+                requiredSkills: [] // 无需技能，所有玩家可进入
+            },
+            {
                 id: 'creative',
                 x: 1200,
                 y: groundY - 400,

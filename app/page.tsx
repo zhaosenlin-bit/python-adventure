@@ -593,7 +593,30 @@ export default function Home() {
                         </button>
                     </div>
 
-
+                    {/* 古墓剧本杀横幅入口 · 与「恐龙大世界 / 3D编程迷宫」横幅同款布局 */}
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-400/30 bg-indigo-950/40 p-4 sm:p-5 sm:mb-8">
+                        <div className="flex min-w-0 items-center gap-4">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-300/30 bg-indigo-500/15 text-indigo-200">
+                                <Skull className="h-5 w-5" />
+                            </span>
+                            <div className="min-w-0">
+                                <h3 className="text-base font-bold text-white sm:text-lg">{t('btn.tombMurder')}</h3>
+                                <p className="mt-1 text-xs text-slate-300 sm:text-sm">
+                                    {language === 'cn'
+                                        ? '3D 沉浸推理：6 人身份局（好人 / 伪人），盘问关键词分辨真伪，破解 Python 机关，限时逃出古墓石门。'
+                                        : '3D immersive deduction: a 6-player identity game, interrogate keywords, crack Python traps, and escape the tomb gate in time.'}
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            data-testid="tomb-banner-button"
+                            onClick={handleEnterTomb}
+                            className="flex shrink-0 items-center gap-2 rounded-full border border-indigo-300/40 bg-indigo-500/15 px-4 py-2 text-sm font-medium text-indigo-100 transition-colors hover:bg-indigo-500/30 active:scale-95"
+                        >
+                            <Skull className="h-4 w-4" />
+                            {language === 'cn' ? '进入古墓' : 'Enter Tomb'}
+                        </button>
+                    </div>
 
                     {!selectedSubject ? (
                         <SubjectSelect

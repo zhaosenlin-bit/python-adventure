@@ -346,6 +346,12 @@ export default function WorldPage() {
                         router.push('/editor');
                     }, 100);
                     break;
+                case 'tomb':
+                    // 古墓剧本杀 - 与首页入口一致，跳转到 3D 沉浸推理页
+                    debugLog('[WorldPage] 进入古墓剧本杀...');
+                    musicManager.stop();
+                    router.push('/tomb');
+                    break;
             }
         };
 
