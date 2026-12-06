@@ -39,7 +39,7 @@ interface AuthState {
 
     // Actions
     login: (username: string, password: string) => Promise<void>;
-    register: (username: string, email: string, password: string) => Promise<void>;
+    register: (username: string, password: string, email?: string) => Promise<void>;
     logout: () => void;
     loadUserProfile: () => Promise<void>;
     clearError: () => void;
@@ -174,7 +174,7 @@ export const useAuthStore = create<AuthState>()(
                 }
             },
 
-            register: async (username: string, email: string, password: string) => {
+            register: async (username: string, password: string, email?: string) => {
                 debugLog('[AuthStore] Starting registration...', { username, email });
                 set({ isLoading: true, error: null, errorKind: null });
                 try {
@@ -186,10 +186,11 @@ export const useAuthStore = create<AuthState>()(
                         headers: {
                             'Content-Type': 'application/json',
                         },
+                        // 邮箱可选：填了就带上，不填由后端生成占位邮箱。
                         body: JSON.stringify({
                             username,
-                            email,
                             password,
+                            ...(email ? { email } : {}),
                         }),
                     });
 
@@ -270,7 +271,7 @@ export const useAuthStore = create<AuthState>()(
                     const user = await response.json();
                     set({ user });
                 } catch (error: unknown) {
-                    console.error('Failed to load user profile:', error);
+                console.warn('Failed to load user profile:', error);
                     // If token is invalid, logout
                     get().logout();
                 }
@@ -313,7 +314,7 @@ export const useAuthStore = create<AuthState>()(
                     return true;
                 } catch (error) {
                     // 网络错误，不清除登录状态（可能是离线）
-                    console.error('[AuthStore] Token validation error:', error);
+                console.warn('[AuthStore] Token validation error:', error);
                     return false;
                 }
             },

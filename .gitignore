@@ -110,6 +110,18 @@ backend/_archive_*/
 
 # Backend virtual environment
 backend/venv/
+backend/.venv/
+
+# Local dev server logs
+
+# 桌面版 exe 打包产物
+/build/
+/dist/
+/out/
+backend-dev.log
+backend-dev.err.log
+frontend-dev.log
+frontend-dev.err.log
 backend/__pycache__/
 backend/**/__pycache__/
 backend/*.pyc
@@ -136,6 +148,17 @@ tmp-br-host-before-fill.png
 /kenney_pico-8-city/
 /kenney_pico-8-city.zip
 
+# 3D 打字闯关（Ursina）运行时缓存：字体副本 / __pycache__
+
+# 3D 打字闯关（网页版）QA 截图输出
+.qa-typing3d/
+.qa-home/
+.qa-aquapark/
+game3d/.fontcache/
+game3d/**/__pycache__/
+game3d/.game3d.pid
+aquapark/.aquapark.pid
+
 # AI image generation response metadata may contain temporary signed URLs.
 art/**/*.json
 dev-server.log
@@ -144,3 +167,62 @@ backend-run.log
 backend-run.err.log
 next-dev.log
 next-dev.err.log
+
+# Aquapark.io 复刻（Ursina）：打包时生成的图标 / 缓存 / 构建产物
+aquapark/assets/*
+!aquapark/assets/aquapark.ico
+aquapark_save.json
+aquapark/**/__pycache__/
+build/pyinstaller_aquapark/
+dist/AquaparkIO/
+dist/AquaparkIO-win-x64.zip
+
+# 仓库根目录的人工验收截图 / 临时脚本（不入库）
+/c[0-9].png
+/d[0-9].png
+/i[0-9].png
+/q[0-9].png
+/s2*.png
+/shot_bright.png
+/01_menu.png
+/tmp_*.py
+/fix_*_tmp.py
+/build-exe.log
+
+# 合并 / 验收过程中的临时草稿文件（不入库）
+/.qa_*
+
+# Local development artifacts (Windows local setup)
+backend/.venv/
+backend/seed_local_user.py
+frontend.log
+frontend.err.log
+npm-install.log
+run_output.txt
+
+backend/seed_local_content.py
+
+seedtest*.txt
+
+# Local runtime logs and verification artifacts
+*.log
+_be_log.txt
+_dev_*.txt
+_shots/
+public/_shots/
+public/_backup/
+public/dino/_backup/
+/art/villains/
+tmp_*.js
+test_wanted_*.js
+_wanted_*.js
+/test_*.js
+start-local.bat
+打开冒险岛.bat
+
+# 合并/验收时临时对比文件
+.qa_*
+.qa-site/
+
+# 桌面版 3D 打字闯关的本机战绩存档（每台机器一份，不入库）
+typing3d_records.json

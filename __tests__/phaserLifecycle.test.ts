@@ -54,18 +54,21 @@ describe('destroyPhaserGameSafely', () => {
     warnSpy.mockRestore();
   });
 
-  it('falls back to the canvas parent when React already detached the ref', () => {
-    const parent = createContainer();
-    const child = { parentNode: parent };
-    parent.childNodes.push(child);
-    const game = {
-      destroy: jest.fn(),
-      canvas: { parentElement: parent } as unknown as HTMLCanvasElement,
+  it('removes the Phaser canvas even when the parent element is unavailable', () => {
+    const canvas = {
+      parentNode: {
+        removeChild: (child: unknown) => {
+          (child as { parentNode: unknown }).parentNode = null;
+          return child;
+        },
+      },
     };
+    const game = { destroy: jest.fn(), canvas };
 
-    destroyPhaserGameSafely(game, null);
+    // React StrictMode 双挂载时父容器引用会先被解绑，此时只能按引用移除画布
+    destroyPhaserGameSafely(game as never, null);
 
     expect(game.destroy).toHaveBeenCalledWith(false);
-    expect(parent.childNodes).toEqual([]);
+    expect(canvas.parentNode).toBeNull();
   });
 });

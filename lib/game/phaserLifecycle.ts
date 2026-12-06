@@ -1,29 +1,24 @@
 import type * as Phaser from 'phaser';
 
-type PhaserGameHandle = Pick<Phaser.Game, 'destroy'> & Partial<Pick<Phaser.Game, 'canvas'>>;
+type PhaserGameHandle = Pick<Phaser.Game, 'destroy'> & {
+  canvas?: HTMLCanvasElement | null;
+};
 
-/**
- * 找到 Phaser 容器。
- *
- * React 在开发模式的 StrictMode 里会做「挂载 → 卸载 → 再挂载」，
- * 卸载那一刻组件的 ref 已经被置空，调用方传进来的 parent 拿不到，
- * 于是 clearPhaserContainer 变成空转：旧画布会留在页面里
- * （游戏已销毁、画面全黑），把新画布挤到屏幕外，整个页面看着就是黑屏。
- * Phaser 的画布此刻还挂在 DOM 上，可以从它反查回容器。
- */
-function resolveContainer(
-  game: PhaserGameHandle | null | undefined,
-  parent?: HTMLElement | null,
-): HTMLElement | null {
-  if (parent) {
-    return parent;
+function removeCanvasFromDom(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) {
+    return;
   }
 
-  const canvasParent = game?.canvas?.parentElement;
-  return canvasParent ?? null;
+  try {
+    if (canvas.parentNode) {
+      canvas.parentNode.removeChild(canvas);
+    }
+  } catch (error) {
+    console.warn('[PhaserLifecycle] Failed to remove Phaser canvas:', error);
+  }
 }
 
-function clearPhaserContainer(parent: HTMLElement | null | undefined): void {
+export function clearPhaserContainer(parent: HTMLElement | null | undefined): void {
   if (!parent) {
     return;
   }
@@ -53,15 +48,28 @@ export function destroyPhaserGameSafely(
   game: PhaserGameHandle | null | undefined,
   parent?: HTMLElement | null,
 ): void {
-  const container = resolveContainer(game, parent);
-
   try {
     game?.destroy(false);
   } catch (error) {
     console.warn('[PhaserLifecycle] Phaser game destroy failed:', error);
   } finally {
-    clearPhaserContainer(container);
+    // Phaser 的销毁发生在下一帧，canvas 节点在此之前仍留在 DOM 中。
+    // WebGL 上下文丢失后这块画布会显示成黑屏，还会把新的 canvas 挤出可视区域，
+    // 所以这里按引用同步移除，React StrictMode 双挂载时也必须生效。
+    removeCanvasFromDom(game?.canvas);
+    clearPhaserContainer(parent);
   }
+}
+
+/**
+ * 清掉容器里残留的 canvas（热更新或上一次挂载遗留的失效画布）
+ */
+export function clearStalePhaserCanvases(parent?: HTMLElement | null): void {
+  if (!parent) {
+    return;
+  }
+
+  Array.from(parent.querySelectorAll('canvas')).forEach(removeCanvasFromDom);
 }
 
 export function schedulePhaserDestroy(

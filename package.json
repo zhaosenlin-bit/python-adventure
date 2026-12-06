@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:https": "next dev --experimental-https --experimental-https-key ./certs/key.pem --experimental-https-cert ./certs/cert.pem -p 3000",
+    "cert:local": "python gen-cert.py",
     "dev:lan": "next dev -H 0.0.0.0",
     "dev:backend": "node scripts/start-backend.cjs",
     "build": "node scripts/build.js",
@@ -37,7 +39,7 @@
     "react-dom": "19.2.0",
     "react-window": "^2.2.5",
     "tailwind-merge": "^3.4.0",
-    "three": "^0.180.0",
+    "three": "^0.187.0",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
@@ -47,7 +49,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/three": "^0.180.0",
+    "@types/three": "^0.187.0",
     "baseline-browser-mapping": "^2.11.21",
     "eslint": "^9",
     "eslint-config-next": "^16.3.4",

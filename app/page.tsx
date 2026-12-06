@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { useGameStore } from "@/store/gameStore";
 import { useAuthStore } from "@/store/authStore";
 import { useCoinStore } from "@/store/coinStore";
@@ -19,19 +19,24 @@ import { Level } from "@/lib/levels";
 import { getLearningChapter, getLearningCopy, type LearningSubjectId } from "@/lib/learningHub";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Menu, Skull, X } from "lucide-react";
+import { Trophy, LogOut, User, Volume2, VolumeX, Languages, Globe2, BrainCircuit, ExternalLink, Keyboard, Gamepad2, Mountain, Menu, Waves, ChevronDown, Footprints, Skull, X } from "lucide-react";
 import Footer from "@/components/Footer";
 import CoinBalance from "@/components/ui/CoinBalance";
 import CoinHistory from "@/components/ui/CoinHistory";
 import NewUserGuide, { shouldShowNewUserGuide } from "@/components/ui/NewUserGuide";
 import DailyCheckIn from "@/components/pet/DailyCheckIn";
 import AchievementPanel from "@/components/pet/AchievementPanel";
+import { showErrorToast } from "@/components/ui/ErrorToast";
 
 type ViewState = 'home' | 'map' | 'level';
 const AI_RESEARCH_URL = "https://research.google/ai-quests/intl/en_us/quest/market-marshes";
 const ENGLISH_GAME_URL = "https://www.gamestolearnenglish.com/";
 const MICROSTUDIO_GAME_URL = "https://microstudio.dev/";
 const TYPING_URL = process.env.NEXT_PUBLIC_TYPING_URL || "/typing/index.html";
+const DINO_GAME_URL = "/dino/index.html";
+
+/** 服务端渲染时没有 window，用 useEffect 兜底，避免 React 报警告。 */
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export default function Home() {
     const router = useRouter();
@@ -44,6 +49,9 @@ export default function Home() {
     const [showCoinHistory, setShowCoinHistory] = useState(false);
     const [showNewUserGuide, setShowNewUserGuide] = useState(false);
     const [showQuickLinksMenu, setShowQuickLinksMenu] = useState(false);
+     const [showDinoGame, setShowDinoGame] = useState(false);
+    // 一打开网站先停在登录界面，登录成功后再进首页
+    const [loginGate, setLoginGate] = useState(true);
     const [mounted, setMounted] = useState(false);
     const [isValidating, setIsValidating] = useState(true); // 🔒 Token验证状态
     const { level: userLevel, xp } = useGameStore();
@@ -52,15 +60,28 @@ export default function Home() {
     const { language, setLanguage, t } = useI18n();
     const musicInitialized = useRef(false);
     const quickLinksMenuRef = useRef<HTMLDivElement | null>(null);
-    const navActionsRef = useRef<HTMLDivElement | null>(null);
-    const navMeasureRef = useRef<HTMLDivElement | null>(null);
-    const navReservedRef = useRef<HTMLDivElement | null>(null);
-    // 第一栏里实际显示几个入口。0 表示全部收进「更多」。
-    const [inlineQuickLinkCount, setInlineQuickLinkCount] = useState(0);
+    // -------------------------------------------- 顶部入口栏：放不下自动收进「展开」
+    /** 放不下的入口编号（会进「展开」菜单） */
+    const [overflowLinkIds, setOverflowLinkIds] = useState<string[]>([]);
+    /** 「展开」菜单是否打开 */
+    const [showOverflowMenu, setShowOverflowMenu] = useState(false);
+    /** 入口条容器：挂上之后才知道这一栏有多宽 */
+    const [linksAreaEl, setLinksAreaEl] = useState<HTMLDivElement | null>(null);
+    /** 隐藏的测量行：宽度和真实按钮一致，用来算放得下几个入口 */
+    const measureRowRef = useRef<HTMLDivElement | null>(null);
+    const handleLinksAreaRef = useCallback((node: HTMLDivElement | null) => {
+        quickLinksMenuRef.current = node;
+        setLinksAreaEl(node);
+    }, []);
     const tokenValidated = useRef(false); // 🔒 防止重复验证
 
     useEffect(() => {
         setMounted(true);
+
+        // 登录成功（isAuthenticated 变为 true）后关闭登录门，进入首页
+        if (isAuthenticated) {
+            setLoginGate(false);
+        }
 
         // 🔒 页面加载时验证Token（只验证一次）
         if (!tokenValidated.current && isAuthenticated) {
@@ -130,17 +151,19 @@ export default function Home() {
     }, [isAuthenticated, validateToken, token, loadBalance]);
 
     useEffect(() => {
-        if (!showQuickLinksMenu) return;
+        if (!showQuickLinksMenu && !showOverflowMenu) return;
 
         const handlePointerDown = (event: MouseEvent | TouchEvent) => {
             const target = event.target as Node | null;
             if (quickLinksMenuRef.current && target && !quickLinksMenuRef.current.contains(target)) {
+                setShowOverflowMenu(false);
                 setShowQuickLinksMenu(false);
             }
         };
 
         const handleEscape = (event: globalThis.KeyboardEvent) => {
             if (event.key === 'Escape') {
+                setShowOverflowMenu(false);
                 setShowQuickLinksMenu(false);
             }
         };
@@ -154,57 +177,68 @@ export default function Home() {
             document.removeEventListener('touchstart', handlePointerDown);
             document.removeEventListener('keydown', handleEscape);
         };
-    }, [showQuickLinksMenu]);
+    }, [showQuickLinksMenu, showOverflowMenu]);
 
-    /**
-     * 入口自适应：按剩余宽度决定第一栏放得下几个入口，放不下的自动进「更多」。
-     * 不按断点写死，新增入口后无需再调样式表。
-     */
-    useEffect(() => {
-        const CHIP_GAP = 8;
-        const TOGGLE_RESERVE = 120;
+    // 量一下横条放得下几个入口：放不下的自动收进「展开」
+    useIsomorphicLayoutEffect(() => {
+        const area = linksAreaEl;
+        const measure = measureRowRef.current;
+        if (!area || !measure) return;
 
-        const recalc = () => {
-            const actions = navActionsRef.current;
-            const ruler = navMeasureRef.current;
-            if (!actions || !ruler || ruler.children.length === 0) return;
-
-            const chipWidths = Array.from(ruler.children).map(
-                (node) => node.getBoundingClientRect().width,
-            );
-            // 首帧或字体未加载时量出来全是 0，先跳过，等 ResizeObserver / fonts.ready 再算
-            if (chipWidths.every((width) => width === 0)) return;
-
-            const reserved = navReservedRef.current?.getBoundingClientRect().width ?? 0;
-            const budget = actions.clientWidth - reserved - TOGGLE_RESERVE - CHIP_GAP;
-
-            let count = 0;
-            let used = 0;
-            for (const width of chipWidths) {
-                const next = used + width + (count > 0 ? CHIP_GAP : 0);
-                if (next > budget) break;
-                used = next;
-                count += 1;
+        const GAP = 8; // 对应 gap-2
+        const compute = () => {
+            const available = area.clientWidth;
+            if (available <= 0) return;
+            const items = Array.from(measure.querySelectorAll<HTMLElement>("[data-link-id]"));
+            const widths = items.map((el) => el.getBoundingClientRect().width);
+            const toggle = measure.querySelector<HTMLElement>("[data-overflow-toggle]");
+            const toggleWidth = toggle?.getBoundingClientRect().width ?? 104;
+            const total = widths.reduce((sum, width) => sum + width, 0) + GAP * Math.max(0, widths.length - 1);
+            if (total <= available) {
+                setOverflowLinkIds((prev) => (prev.length === 0 ? prev : []));
+                return;
             }
-            setInlineQuickLinkCount((current) => (current === count ? current : count));
+            // 从前往后摆，剩下那点位置要留给「展开」按钮
+            let used = 0;
+            let keep = 0;
+            for (const width of widths) {
+                const next = used + (keep > 0 ? GAP : 0) + width;
+                if (next + GAP + toggleWidth > available) break;
+                used = next;
+                keep += 1;
+            }
+            const ids = items.slice(keep).map((el) => el.getAttribute("data-link-id") || "");
+            setOverflowLinkIds((prev) =>
+                prev.length === ids.length && prev.every((id, index) => id === ids[index]) ? prev : ids,
+            );
         };
 
-        recalc();
-        const frame = requestAnimationFrame(recalc);
-        const observer = new ResizeObserver(recalc);
-        if (navActionsRef.current) observer.observe(navActionsRef.current);
-        if (navMeasureRef.current) observer.observe(navMeasureRef.current);
-        if (navReservedRef.current) observer.observe(navReservedRef.current);
-        window.addEventListener('resize', recalc);
-        // 字体到位后宽度会变，再补算一次
-        const fontsReady = document.fonts?.ready;
-        fontsReady?.then(recalc).catch(() => undefined);
+        compute();
+        const observer = new ResizeObserver(compute);
+        observer.observe(area);
+        window.addEventListener("resize", compute);
         return () => {
-            cancelAnimationFrame(frame);
             observer.disconnect();
-            window.removeEventListener('resize', recalc);
+            window.removeEventListener("resize", compute);
         };
-    }, []);
+    }, [linksAreaEl]);
+
+    // 恐龙大世界弹窗：Esc 关闭
+    useEffect(() => {
+        if (!showDinoGame) return;
+
+        const handleEscape = (event: globalThis.KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setShowDinoGame(false);
+            }
+        };
+
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('keydown', handleEscape);
+        };
+    }, [showDinoGame]);
+
 
     // 🔒 验证中显示加载状态
     if (!mounted || isValidating) {
@@ -215,7 +249,7 @@ export default function Home() {
         );
     }
 
-    if (!isAuthenticated) {
+    if (loginGate || !isAuthenticated) {
         return <AuthModal />;
     }
 
@@ -314,7 +348,31 @@ export default function Home() {
         window.location.href = target.toString();
     };
 
-    const topQuickLinks = [
+    // 3D 打字闯关是网页版（three.js），站内直接打开就能玩。
+    const handleOpen3DTyping = () => {
+        router.push('/typing-3d');
+    };
+
+    // 水乐园大乱斗是本地桌面游戏（Ursina），页面里再拉起窗口。
+    const handleOpenAquapark = () => {
+        router.push('/aquapark');
+    };
+
+    // 🦖 恐龙大世界：在首页全屏弹窗中打开游戏（iframe 同源，支持鼠标锁定）
+    const handleOpenDinoGame = () => {
+        musicManager.stop();
+        setShowDinoGame(true);
+    };
+
+    const handleCloseDinoGame = () => {
+        setShowDinoGame(false);
+        const { isMuted } = useSoundStore.getState();
+        if (!isMuted) {
+            musicManager.play();
+        }
+    };
+
+     const topQuickLinks = [
         {
             id: 'tomb',
             testId: 'tomb-entry-button',
@@ -366,6 +424,26 @@ export default function Home() {
             onClick: handleOpenEnglishGame,
         },
         {
+            id: '3d-typing',
+            testId: '3d-typing-button',
+            label: '3D 打字闯关',
+            title: '进入 3D 打字闯关（浏览器直接玩）',
+            Icon: Mountain,
+            iconClassName: 'text-teal-300',
+            buttonClassName: 'top-action-3d border-teal-300/35 bg-teal-500/12 text-teal-100 shadow-teal-500/10',
+            onClick: handleOpen3DTyping,
+        },
+        {
+            id: 'aquapark',
+            testId: 'aquapark-button',
+            label: '水乐园大乱斗',
+            title: '玩水乐园大乱斗（Aquapark.io 复刻）',
+            Icon: Waves,
+            iconClassName: 'text-cyan-300',
+            buttonClassName: 'top-action-aquapark border-cyan-300/35 bg-cyan-500/12 text-cyan-100 shadow-cyan-500/10',
+            onClick: handleOpenAquapark,
+        },
+        {
             id: 'microstudio-game',
             testId: 'microstudio-game-button',
             label: 'microstudio game',
@@ -375,11 +453,71 @@ export default function Home() {
             buttonClassName: 'top-action-microstudio border-sky-300/35 bg-sky-500/12 text-sky-100 shadow-sky-500/10',
             onClick: handleOpenMicrostudioGame,
         },
+        {
+            id: 'dino-game',
+            testId: 'dino-game-button',
+            label: '恐龙大世界',
+            title: '进入恐龙大世界 · 黑爪偷猎队',
+            Icon: Footprints,
+            iconClassName: 'text-emerald-300',
+            buttonClassName: 'top-action-dino border-emerald-300/35 bg-emerald-500/12 text-emerald-100 shadow-emerald-500/10',
+            onClick: handleOpenDinoGame,
+        },
     ] as const;
 
-    /** 第一栏入口的统一外观：量尺和真身共用，保证测量宽度一致 */
-    const quickLinkChipClass =
-        'top-action-cta group inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium shadow-lg transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:text-slate-950 hover:shadow-xl hover:ring-2 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2';
+    // ------------------------------------------- 顶部入口栏：放不下就自动收进「展开」
+    /** 收进「展开」菜单的入口 */
+    const overflowLinks = topQuickLinks.filter((link) => overflowLinkIds.includes(link.id));
+    /** 还留在横条上的入口 */
+    const visibleTopLinks = topQuickLinks.filter((link) => !overflowLinkIds.includes(link.id));
+
+    /** 入口按钮：横条和隐藏测量行共用同一份样式，量出来的宽度才准 */
+    const renderTopLinkButton = (
+        link: (typeof topQuickLinks)[number],
+        options: { measure?: boolean } = {},
+    ) => {
+        const Icon = link.Icon;
+        return (
+            <button
+                key={link.id}
+                type="button"
+                data-link-id={link.id}
+                data-testid={options.measure ? undefined : link.testId}
+                tabIndex={options.measure ? -1 : undefined}
+                onClick={options.measure ? undefined : link.onClick}
+                className={`top-action-cta group inline-flex min-h-[44px] shrink-0 transform-gpu items-center gap-2 rounded-full border px-3 py-2 shadow-lg transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:text-slate-950 hover:shadow-xl hover:ring-2 active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 ${link.buttonClassName}`}
+                title={link.title}
+            >
+                <Icon className={`h-4 w-4 transition-all duration-200 group-hover:scale-110 group-hover:text-slate-950 ${link.iconClassName}`} />
+                <span className="hidden text-sm font-medium xl:inline">{link.label}</span>
+                <ExternalLink className="hidden h-3.5 w-3.5 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-slate-950 xl:block" />
+            </button>
+        );
+    };
+
+    /** 「展开」按钮：放不下的入口都收进它 */
+    const renderOverflowToggle = (measure: boolean) => (
+        <button
+            key="overflow-toggle"
+            type="button"
+            data-overflow-toggle="true"
+            data-testid={measure ? undefined : 'top-quick-links-overflow-toggle'}
+            tabIndex={measure ? -1 : undefined}
+            onClick={measure ? undefined : () => setShowOverflowMenu((current) => !current)}
+            aria-expanded={showOverflowMenu}
+            aria-haspopup="menu"
+            aria-label="展开更多入口"
+            className="top-action-cta inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-cyan-400/30 bg-slate-950/70 px-3 py-2 text-cyan-100 shadow-lg shadow-cyan-950/30 transition-colors hover:bg-slate-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70"
+        >
+            <ChevronDown className="h-4 w-4" />
+            <span className="text-sm font-medium">展开</span>
+            <span className="inline-flex min-w-[1.25rem] justify-center rounded-full bg-cyan-400/20 px-1 text-xs font-semibold text-cyan-100">
+                {/* 测量行用两位数占位，量出来的「展开」按钮宽度才不会偏窄 */}
+                {measure ? "99" : overflowLinks.length}
+            </span>
+        </button>
+    );
+
 
     return (
         <main className="min-h-screen bg-gradient-to-b from-[#0a0e27] via-[#1a1e3e] to-[#0a0e27] text-white">
@@ -410,74 +548,48 @@ export default function Home() {
                     </div>
                     <div className="text-xs sm:text-sm text-slate-400 hidden sm:block">{t('app.welcome', { username: user?.username || '' })}</div>
                 </div>
-                <div
-                    ref={navActionsRef}
-                    className="relative flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 sm:gap-3"
-                >
-                    {/* 量尺：用完整样式渲染所有入口，只量宽度，不出现在画面里 */}
+                <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:gap-3 lg:w-auto lg:min-w-0 lg:flex-1 lg:flex-nowrap">
                     <div
-                        ref={navMeasureRef}
-                        aria-hidden="true"
-                        className="pointer-events-none invisible absolute left-0 top-0 flex max-w-full items-center gap-2 overflow-hidden whitespace-nowrap"
+                        ref={handleLinksAreaRef}
+                        className="relative lg:min-w-0 lg:flex-1"
                     >
-                        {topQuickLinks.map((link) => {
-                            const Icon = link.Icon;
-                            return (
-                                <span
-                                    key={`measure-${link.id}`}
-                                    className={`${quickLinkChipClass} ${link.buttonClassName}`}
-                                >
-                                    <Icon className={`h-4 w-4 ${link.iconClassName}`} />
-                                    <span>{link.label}</span>
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                </span>
-                            );
-                        })}
-                    </div>
-
-                    <div ref={quickLinksMenuRef} className="relative flex min-w-0 items-center gap-2">
-                        {topQuickLinks.slice(0, inlineQuickLinkCount).map((link) => {
-                            const Icon = link.Icon;
-                            return (
-                                <button
-                                    key={link.id}
-                                    data-testid={link.testId}
-                                    onClick={link.onClick}
-                                    className={`${quickLinkChipClass} ${link.buttonClassName}`}
-                                    title={link.title}
-                                >
-                                    <Icon className={`h-4 w-4 transition-all duration-200 group-hover:scale-110 group-hover:text-slate-950 ${link.iconClassName}`} />
-                                    <span className="text-sm font-medium">{link.label}</span>
-                                    <ExternalLink className="h-3.5 w-3.5 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-slate-950" />
-                                </button>
-                            );
-                        })}
-                        {inlineQuickLinkCount < topQuickLinks.length && (
-                            <button
-                                type="button"
-                                data-testid="quick-links-toggle"
-                                onClick={() => setShowQuickLinksMenu((current) => !current)}
-                                className="top-action-cta inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border border-cyan-400/25 bg-slate-950/60 px-3 py-2 text-cyan-100 shadow-lg shadow-cyan-950/30 transition-colors hover:bg-slate-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70"
-                                aria-expanded={showQuickLinksMenu}
-                                aria-haspopup="menu"
-                                aria-label={'\u6253\u5f00\u5b66\u4e60\u5165\u53e3\u83dc\u5355'}
-                            >
-                                {showQuickLinksMenu ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-                                <span className="text-sm font-medium">
-                                    {inlineQuickLinkCount === 0 ? '\u5b66\u4e60\u5165\u53e3' : '\u66f4\u591a'}
-                                </span>
-                                {inlineQuickLinkCount > 0 && (
-                                    <span className="rounded-full bg-cyan-400/15 px-1.5 text-[11px] leading-5 text-cyan-200">
-                                        {topQuickLinks.length - inlineQuickLinkCount}
-                                    </span>
-                                )}
-                            </button>
-                        )}
-                        {showQuickLinksMenu && inlineQuickLinkCount < topQuickLinks.length && (
-                            <div className="absolute right-0 top-[calc(100%+0.6rem)] z-50 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-cyan-400/20 bg-[#071427]/95 p-3 shadow-[0_24px_60px_rgba(2,12,27,0.6)] backdrop-blur-xl">
+                        {/* 隐藏的测量行：宽度和真实按钮一致，用来算这一栏放得下几个入口。
+                            外层是个 0×0 的裁剪壳，测量行再宽也不会把页面撑出横向滚动条。 */}
+                        <div
+                            aria-hidden="true"
+                            data-qa-measure="true"
+                            className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-clip"
+                        >
+                        <div
+                            ref={measureRowRef}
+                            className="invisible flex w-max items-center gap-2"
+                        >
+                            {topQuickLinks.map((link) => renderTopLinkButton(link, { measure: true }))}
+                            {renderOverflowToggle(true)}
+                        </div>
+                        </div>
+                        {/* 桌面端横条：放不下的入口自动进「展开」 */}
+                        <div data-top-links-row="true" className="hidden items-center gap-2 lg:flex lg:min-w-0 lg:justify-end">
+                            {visibleTopLinks.map((link) => renderTopLinkButton(link))}
+                            {overflowLinks.length > 0 && renderOverflowToggle(false)}
+                        </div>
+                        <button
+                            type="button"
+                            data-testid="quick-links-toggle"
+                            onClick={() => setShowQuickLinksMenu((current) => !current)}
+                            className="top-action-cta inline-flex min-h-[44px] items-center gap-2 rounded-full border border-cyan-400/25 bg-slate-950/60 px-3 py-2 text-cyan-100 shadow-lg shadow-cyan-950/30 transition-colors hover:bg-slate-900/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 lg:hidden"
+                            aria-expanded={showQuickLinksMenu}
+                            aria-haspopup="menu"
+                            aria-label={'\u6253\u5f00\u5b66\u4e60\u5165\u53e3\u83dc\u5355'}
+                        >
+                            {showQuickLinksMenu ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                            <span className="text-sm font-medium">{'\u5b66\u4e60\u5165\u53e3'}</span>
+                        </button>
+                        {showQuickLinksMenu && (
+                            <div className="absolute left-0 top-[calc(100%+0.6rem)] z-50 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-cyan-400/20 bg-[#071427]/95 p-3 shadow-[0_24px_60px_rgba(2,12,27,0.6)] backdrop-blur-xl sm:left-auto sm:right-0 lg:hidden">
                                 <div className="mb-2 px-1 text-[11px] uppercase tracking-[0.2em] text-cyan-200/70">{'\u5b66\u4e60\u5165\u53e3'}</div>
                                 <div className="flex flex-col gap-2">
-                                    {topQuickLinks.slice(inlineQuickLinkCount).map((link) => {
+                                    {topQuickLinks.map((link) => {
                                         const Icon = link.Icon;
                                         return (
                                             <button
@@ -504,9 +616,40 @@ export default function Home() {
                                 </div>
                             </div>
                         )}
+                        {showOverflowMenu && overflowLinks.length > 0 && (
+                            <div className="absolute right-0 top-[calc(100%+0.6rem)] z-50 hidden w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-cyan-400/20 bg-[#061225] p-3 shadow-[0_24px_60px_rgba(2,12,27,0.75)] lg:block">
+                                <div className="mb-2 px-1 text-[11px] uppercase tracking-[0.2em] text-cyan-200/70">更多入口</div>
+                                <div className="flex flex-col gap-2">
+                                    {overflowLinks.map((link) => {
+                                        const Icon = link.Icon;
+                                        return (
+                                            <button
+                                                key={`${link.id}-overflow`}
+                                                type="button"
+                                                data-testid={`${link.testId}-overflow`}
+                                                onClick={() => {
+                                                    link.onClick();
+                                                    setShowOverflowMenu(false);
+                                                }}
+                                                className={`top-action-cta group inline-flex min-h-[48px] w-full items-center justify-between gap-3 rounded-2xl border px-3 py-3 text-left shadow-lg transition-all duration-200 ease-out hover:text-slate-950 hover:shadow-xl hover:ring-2 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 ${link.buttonClassName}`}
+                                                title={link.title}
+                                            >
+                                                <span className="flex items-center gap-3">
+                                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950/25 ring-1 ring-white/10">
+                                                        <Icon className={`h-4 w-4 transition-all duration-200 group-hover:scale-110 group-hover:text-slate-950 ${link.iconClassName}`} />
+                                                    </span>
+                                                    <span className="text-sm font-medium">{link.label}</span>
+                                                </span>
+                                                <ExternalLink className="h-4 w-4 opacity-80 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-slate-950" />
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
-                    <div ref={navReservedRef} className="flex shrink-0 items-center gap-1 sm:gap-2">
+                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                         <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 bg-blue-900/30 rounded">
                             <User className="w-4 h-4 text-blue-400" />
                             <span className="text-xs sm:text-sm">Lv.{userLevel}</span>
@@ -618,6 +761,30 @@ export default function Home() {
                         </button>
                     </div>
 
+                    {/* 🦖 恐龙大世界 - 3D 开放世界探索游戏入口 */}
+                    <div className="relative mb-4 sm:mb-8 overflow-hidden rounded-2xl border border-emerald-400/25 bg-gradient-to-r from-[#0d1a10] via-[#10241a] to-[#0a0e27] p-5 sm:p-6 shadow-[0_18px_50px_rgba(8,15,30,0.4)]">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                            <div className="flex items-center gap-4">
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-300/30 bg-emerald-400/10 text-emerald-200">
+                                    <Gamepad2 className="h-6 w-6" />
+                                </span>
+                                <div>
+                                    <h2 className="text-xl sm:text-2xl font-pixel text-emerald-200">恐龙大世界 · 黑爪偷猎队</h2>
+                                    <p className="text-xs sm:text-sm text-slate-300 mt-1">3D 开放世界：救回被偷猎队装箱的 12 枚恐龙蛋，找齐爷爷的 6 页追捕笔记，用麻醉枪把 6 名偷猎者赶出山谷——小心霸王龙。</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                data-testid="dino-game-entry-button"
+                                onClick={handleOpenDinoGame}
+                                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-300/40 bg-emerald-400/15 px-5 py-2.5 text-emerald-100 shadow-lg shadow-emerald-900/20 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-emerald-400/25 hover:text-white active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
+                            >
+                                <Gamepad2 className="h-4 w-4" />
+                                <span className="text-sm font-semibold">开始探索</span>
+                            </button>
+                        </div>
+                    </div>
+
                     {!selectedSubject ? (
                         <SubjectSelect
                             userLevel={userLevel}
@@ -717,6 +884,34 @@ export default function Home() {
             )}
 
             {/* 底部备案信息 */}
+            {/* 🦖 恐龙大世界全屏弹窗 */}
+            {showDinoGame && (
+                <div className="fixed inset-0 z-[100] flex flex-col bg-[#0a0e27]">
+                    <div className="flex items-center justify-between gap-3 border-b border-emerald-400/20 bg-[#0a0e27]/95 px-4 py-2.5">
+                        <div className="flex items-center gap-2 text-sm text-emerald-100">
+                            <Gamepad2 className="h-4 w-4 text-emerald-300" />
+                            <span className="font-pixel">恐龙大世界 · 黑爪偷猎队</span>
+                            <span className="hidden sm:inline text-xs text-slate-400">WASD 移动 · 鼠标视角 · 左键麻醉枪 · Shift 冲刺 · 击败 6 名偷猎者</span>
+                        </div>
+                        <button
+                            type="button"
+                            data-testid="dino-game-close-button"
+                            onClick={handleCloseDinoGame}
+                            className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-sm text-slate-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/70"
+                        >
+                            <X className="h-4 w-4" />
+                            返回冒险岛
+                        </button>
+                    </div>
+                    <iframe
+                        src={DINO_GAME_URL + "?v=11"}
+                        title="恐龙大世界 · 黑爪偷猎队"
+                        allow="pointer-lock; fullscreen; autoplay"
+                        className="h-full w-full flex-1 border-0 bg-[#0D0E13]"
+                    />
+                </div>
+            )}
+
             <Footer />
         </main>
     );
